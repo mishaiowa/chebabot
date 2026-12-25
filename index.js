@@ -2,7 +2,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 1. Одноразовая настройка вебхука (откроешь в браузере один раз)
+    // 1. Одноразовая настройка вебхука
     if (url.pathname === "/setup") {
       const webhookUrl = `${url.origin}/webhook`;
       const res = await fetch(
@@ -63,10 +63,8 @@ function rollTalent() {
   return Math.floor(Math.random() * 100) + 1;
 }
 
-// Генератор фраз с маленькой буквы и в стиле "бро"
-function buildTalentMessage(name, talent) {
-  const safeName = escapeHtml(name);
-
+// Генератор фраз для /talent
+function buildTalentMessage(talent) {
   if (talent === 0) {
     return pickRandom([
       `прости бро, в тебе нет таланта`,
@@ -114,11 +112,55 @@ function buildTalentMessage(name, talent) {
     ]);
   }
 
-  // 100%
   return pickRandom([
     `ты сегодня талантлив на 100%, бро, снимаю шляпу`,
     `легенда, бро — в тебе сегодня ровно 100% таланта`,
   ]);
+}
+
+// Генератор фраз для /duel @username (20 фраз с отсылками на «Закоулки» и Леру)
+function buildDuelMessage(opponentTag, initiatorWon) {
+  const safeOpponent = escapeHtml(opponentTag);
+
+  const winPhrases = [
+    `йоуу, жаришка! прям как в моей книге «закоулки». ты намного талантливее ${safeOpponent}, ведь ты на большом блессе`,
+    `бро, это чистый разнос — ${safeOpponent} сегодня заблудился в своих закоулках, а ты на максимальном блессе от Рейкьявика до Камакуры`,
+    `бамс, прилетело откуда не ждали! ты на таком плотном блессе, бро, что даже моя жена Лера бы заценила — ${safeOpponent} сегодня без шансов`,
+    `уфф, вот это уровень! ты переехал ${safeOpponent} так же легко, как я стираю границу между прошлым и настоящим в «закоулках», бро`,
+    `без шансов для ${safeOpponent}, бро: твой талант сегодня жарит мощнее, чем вода в токийском сэнто`,
+    `бро, ты сегодня просто машина — загнал ${safeOpponent} в самый дальний закоулок и забрал эту дуэль на чистом стиле`,
+    `чистая победа на опыте, бро! ${safeOpponent} пытался вывезти, но от Рейкьявика до Камакуры сегодня нет никого талантливее тебя`,
+    `легенда в здании, бро — ты сейчас показал такой класс, что ${safeOpponent} остаётся только стоять и наблюдать, как у метро «Сталинград»`,
+    `вот это раздача! прям как в лучшей главе «закоулков», бро: хронология сбилась, и ${safeOpponent} даже не понял, как проиграл по таланту`,
+    `бро, не оставил ни единого шанса — ${safeOpponent} сегодня просто случайное наблюдение на фоне твоего огромного таланта`,
+  ];
+
+  const losePhrases = [
+    `упс, бро, ты сам вызвал ${safeOpponent} на дуэль, но по фактам сегодня он намного талантливее и на более плотном блессе`,
+    `йоуу, вот это поворот! ты зашёл с козырей, но ${safeOpponent} оказался талантливее, бро — прям как в моей книге «закоулки»`,
+    `сорян, бро, сегодня не твой день — ${safeOpponent} раздал больше стиля и отправил тебя в закоулок переосмыслять жизнь`,
+    `ауч, больно, но честно: ${safeOpponent} сегодня на таком уровне, будто прошёл путь от Рейкьявика до Камакуры, а тебе придётся отыгрываться завтра, бро`,
+    `бро, ну куда ты полез против ${safeOpponent}? он сегодня на сумасшедшем блессе и легко тебя обходит`,
+    `самонадеянно, бро, очень самонадеянно — ${safeOpponent} сегодня на пике формы и выносит тебя в одну калитку`,
+    `хотел устроить жаришку, бро, но в итоге сгорел сам: ${safeOpponent} сегодня объективно талантливее, смирись с этим как с реальностью в «закоулках»`,
+    `не прокатило, бро! в моей книге такие сюжетные повороты обожают: ${safeOpponent} оказался куда талантливее тебя`,
+    `увы, бро, сегодня хронология сбилась не в твою пользу — ${safeOpponent} на максимальном блессе и без труда тебя переиграл`,
+    `ну ты и выбрал соперника, бро... ${safeOpponent} сегодня разносит всех, и тебя в том числе — просто уникальный опыт, как ни крути`,
+  ];
+
+  return initiatorWon ? pickRandom(winPhrases) : pickRandom(losePhrases);
+}
+
+// Извлекаем тег @username соперника из текста сообщения
+function extractOpponentTag(msg) {
+  const parts = msg.text.trim().split(/\s+/);
+  for (let i = 1; i < parts.length; i++) {
+    const token = parts[i].replace(/[,.;:!?]+$/, "");
+    if (/^@[a-zA-Z0-9_]{3,32}$/.test(token)) {
+      return token;
+    }
+  }
+  return null;
 }
 
 async function sendMessage(env, chatId, text, replyToMessageId = null) {
@@ -143,31 +185,84 @@ async function handleUpdate(update, env) {
   const msg = update.message;
   if (!msg || !msg.text || !msg.from) return;
 
-  // Разбираем команду (учитываем формат /talent@bot_username в группах)
   const firstWord = msg.text.trim().split(/\s+/)[0].toLowerCase();
   const command = firstWord.split("@")[0];
 
-  if (command !== "/talent" && command !== "/all") return;
+  if (command !== "/talent" && command !== "/all" && command !== "/duel") return;
 
   const chatId = String(msg.chat.id);
   const userId = String(msg.from.id);
   const displayName = getUserDisplayName(msg.from);
   const dateKey = getMoscowDateKey();
-  const storageKey = `chat:${chatId}:${dateKey}`;
 
-  // Загружаем данные чата за текущий московский день
+  // --- КОМАНДА /duel @username ---
+  if (command === "/duel") {
+    const duelStorageKey = `duel:${chatId}:${dateKey}`;
+    const rawDuels = await env.TALENT_KV.get(duelStorageKey);
+    const duelData = rawDuels ? JSON.parse(rawDuels) : {};
+
+    if (duelData[userId]) {
+      const prevOpponent = escapeHtml(duelData[userId].opponent);
+      await sendMessage(
+        env,
+        chatId,
+        `бро, ты сегодня уже вызывал ${prevOpponent} на дуэль — всех подряд вызывать нельзя, приходи завтра после 00:00 мск`,
+        msg.message_id
+      );
+      return;
+    }
+
+    const opponentTag = extractOpponentTag(msg);
+    if (!opponentTag) {
+      await sendMessage(
+        env,
+        chatId,
+        `бро, укажи соперника через @, например: /duel @username`,
+        msg.message_id
+      );
+      return;
+    }
+
+    if (
+      msg.from.username &&
+      opponentTag.slice(1).toLowerCase() === msg.from.username.toLowerCase()
+    ) {
+      await sendMessage(
+        env,
+        chatId,
+        `бро, вызвать самого себя на дуэль — это мощно, но тегни кого-то другого из чата`,
+        msg.message_id
+      );
+      return;
+    }
+
+    const initiatorWon = Math.random() < 0.5;
+    duelData[userId] = {
+      opponent: opponentTag,
+      won: initiatorWon,
+    };
+
+    await env.TALENT_KV.put(duelStorageKey, JSON.stringify(duelData), {
+      expirationTtl: 172800,
+    });
+
+    const duelText = buildDuelMessage(opponentTag, initiatorWon);
+    await sendMessage(env, chatId, duelText, msg.message_id);
+    return;
+  }
+
+  // --- КОМАНДЫ /talent И /all ---
+  const storageKey = `chat:${chatId}:${dateKey}`;
   const rawData = await env.TALENT_KV.get(storageKey);
   const dayData = rawData ? JSON.parse(rawData) : {};
 
   if (command === "/talent") {
-    // Проверяем, нажимал ли пользователь команду сегодня
     if (dayData[userId]) {
       const saved = dayData[userId];
-      // Актуализируем имя на случай, если человек поменял ник в Telegram
       if (saved.name !== displayName) {
         saved.name = displayName;
         await env.TALENT_KV.put(storageKey, JSON.stringify(dayData), {
-          expirationTtl: 172800, // Автоочистка через 48 часов
+          expirationTtl: 172800,
         });
       }
 
@@ -180,7 +275,6 @@ async function handleUpdate(update, env) {
       return;
     }
 
-    // Первый замер за сегодня
     const talent = rollTalent();
     dayData[userId] = {
       name: displayName,
@@ -188,10 +282,10 @@ async function handleUpdate(update, env) {
     };
 
     await env.TALENT_KV.put(storageKey, JSON.stringify(dayData), {
-      expirationTtl: 172800, // Запись сама удалится через 2 дня, не забивая KV
+      expirationTtl: 172800,
     });
 
-    const replyText = buildTalentMessage(displayName, talent);
+    const replyText = buildTalentMessage(talent);
     await sendMessage(env, chatId, replyText, msg.message_id);
     return;
   }
@@ -208,7 +302,6 @@ async function handleUpdate(update, env) {
       return;
     }
 
-    // Сортируем всех участников дня от большего процента к меньшему
     entries.sort((a, b) => b.talent - a.talent);
 
     const lines = entries.map((item, idx) => {
